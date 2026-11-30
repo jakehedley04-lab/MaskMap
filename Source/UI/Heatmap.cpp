@@ -37,14 +37,20 @@ void Heatmap::snapshotChanged()
         viewStart = snap.windowStart;
         viewEnd = snap.windowEnd;
     }
-    rebuildImages();
+    if (isShowing())
+        rebuildImages();
+    else
+        imagesDirty = true; // hidden tab: rebuild when it is shown again
 }
 
 void Heatmap::timerCallback()
 {
-    if (! ctx.snap->liveMode && ! ctx.snap->capturing)
+    if (! isShowing())
         return;
-    rebuildImages();
+    const bool scrolling = ctx.snap->liveMode || ctx.snap->capturing;
+    // a snapshot usually just triggered a rebuild; don't immediately do it again
+    if (imagesDirty || (scrolling && juce::Time::getMillisecondCounterHiRes() - lastRebuildMs > 200.0))
+        rebuildImages();
 }
 
 void Heatmap::rebuildImages()
@@ -52,6 +58,8 @@ void Heatmap::rebuildImages()
     auto* engine = ctx.proc.getMainEngine();
     if (engine == nullptr)
         return;
+    imagesDirty = false;
+    lastRebuildMs = juce::Time::getMillisecondCounterHiRes();
     const auto area = laneArea();
     std::vector<Lane> next;
     double latest = -1e9;

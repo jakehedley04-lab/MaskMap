@@ -46,22 +46,29 @@ void MainEngine::pushAudio (const juce::AudioBuffer<float>& buffer, int n, doubl
 
 void MainEngine::setReferences (const std::vector<Curve>& refs)
 {
-    const juce::ScopedLock sl (settingsLock);
-    references = refs;
+    {
+        const juce::ScopedLock sl (settingsLock);
+        references = refs;
+    }
+    settingsDirty = true;
 }
 
 void MainEngine::setMarkers (const std::vector<Marker>& m)
 {
-    const juce::ScopedLock sl (settingsLock);
-    markers = m;
+    {
+        const juce::ScopedLock sl (settingsLock);
+        markers = m;
+    }
+    settingsDirty = true;
 }
 
-void MainEngine::setLiveMode (bool live) { liveMode = live; }
+void MainEngine::setLiveMode (bool live) { liveMode = live; settingsDirty = true; }
 
 void MainEngine::startCapture()
 {
     capturing = true;
     captureStartRequested = true;
+    settingsDirty = true;
 }
 
 void MainEngine::stopCapture()
@@ -70,9 +77,10 @@ void MainEngine::stopCapture()
         return;
     capturing = false;
     captureStopRequested = true;
+    settingsDirty = true;
 }
 
-void MainEngine::clearDoneItems() { clearDoneRequested = true; }
+void MainEngine::clearDoneItems() { clearDoneRequested = true; settingsDirty = true; }
 
 std::shared_ptr<const Snapshot> MainEngine::getSnapshot() const
 {
@@ -101,10 +109,22 @@ void MainEngine::runOnce (bool forceSnapshot)
     drainSends();
     readRemote();
     const double now = juce::Time::getMillisecondCounterHiRes();
-    if (forceSnapshot || now - lastSnapshotMs >= 250.0)
+    const double sinceLast = now - lastSnapshotMs;
+
+    // Normally 4x a second. If a snapshot gets expensive (long captures, many tracks) back off so it
+    // never uses more than ~1/8 of a core, capped at 2 s between updates.
+    const double interval = juce::jlimit (250.0, 2000.0, lastSnapshotCostMs * 8.0);
+    const bool changed = newData || settingsDirty.load();
+    // With nothing new (transport stopped, idle), refresh once a second so the live window still ages out.
+    const bool due = changed ? sinceLast >= interval : sinceLast >= juce::jmax (1000.0, interval);
+
+    if (forceSnapshot || due)
     {
         lastSnapshotMs = now;
+        newData = false;
+        settingsDirty = false;
         computeSnapshot();
+        lastSnapshotCostMs = juce::Time::getMillisecondCounterHiRes() - now;
     }
 }
 
@@ -133,11 +153,8 @@ void MainEngine::drainAudio()
         const int ready = fifo.getNumReady();
         if (ready <= 0)
             break;
-        while (! pendingMarkers.empty() && pendingMarkers.front().sampleIndex <= samplesRead)
-        {
-            current = pendingMarkers.front();
-            pendingMarkers.erase (pendingMarkers.begin());
-        }
+        while (pendingHead < pendingMarkers.size() && pendingMarkers[pendingHead].sampleIndex <= samplesRead)
+            current = pendingMarkers[pendingHead++];
         if (current.sampleRate <= 0)
             current.sampleRate = 48000.0;
         if (! analyser.isPrepared() || std::abs (analyser.getSampleRate() - current.sampleRate) > 1.0)
@@ -148,8 +165,8 @@ void MainEngine::drainAudio()
         }
 
         int todo = juce::jmin (ready, (int) scratch[0].size());
-        if (! pendingMarkers.empty())
-            todo = (int) juce::jmin ((juce::int64) todo, juce::jmax ((juce::int64) 1, pendingMarkers.front().sampleIndex - samplesRead));
+        if (pendingHead < pendingMarkers.size())
+            todo = (int) juce::jmin ((juce::int64) todo, juce::jmax ((juce::int64) 1, pendingMarkers[pendingHead].sampleIndex - samplesRead));
 
         const auto scope = fifo.read (todo);
         for (int c = 0; c < 2; ++c)
@@ -161,6 +178,12 @@ void MainEngine::drainAudio()
         const double t0 = current.hostTime + (double) (samplesRead - current.sampleIndex) / current.sampleRate;
         analyser.process (chans, current.numChannels, todo, t0);
         samplesRead += todo;
+        newData = true;
+    }
+    if (pendingHead > 0)
+    {
+        pendingMarkers.erase (pendingMarkers.begin(), pendingMarkers.begin() + (std::ptrdiff_t) pendingHead);
+        pendingHead = 0;
     }
 
     if (captureStopRequested.exchange (false))
@@ -192,12 +215,15 @@ void MainEngine::drainSends()
     const juce::ScopedLock hl (historyLock);
 
     // drop lanes whose Send went away
+    const auto lanesBefore = history.size();
     history.erase (std::remove_if (history.begin(), history.end(), [&] (const TrackHistory& h)
     {
         if (h.remote)
             return false;
         return std::none_of (sends.begin(), sends.end(), [&] (auto& s) { return s->id == h.runtimeId; });
     }), history.end());
+    if (history.size() != lanesBefore)
+        newData = true;
 
     for (auto& s : sends)
     {
@@ -217,6 +243,8 @@ void MainEngine::drainSends()
         for (;;)
         {
             const int n = s->popFrames (frameScratch.data(), (int) frameScratch.size());
+            if (n > 0)
+                newData = true;
             for (int i = 0; i < n; ++i)
             {
                 const auto& f = frameScratch[(size_t) i];
@@ -264,6 +292,7 @@ void MainEngine::readRemote()
         if (r.frameCounter != it->lastRemoteCounter)
         {
             it->lastRemoteCounter = r.frameCounter;
+            newData = true;
             const auto grid = (juce::int64) std::llround (r.frame.time / kGridSeconds);
             it->frames[grid] = r.frame.db;
             it->arrivals.push_back ({ now, grid });
@@ -359,8 +388,11 @@ MainEngine::RecommendPlan MainEngine::planFor (const juce::String& trackKey, boo
 
 void MainEngine::markApplied (const juce::String& trackKey)
 {
-    const juce::ScopedLock sl (settingsLock);
-    appliedRequests.add (trackKey);
+    {
+        const juce::ScopedLock sl (settingsLock);
+        appliedRequests.add (trackKey);
+    }
+    settingsDirty = true;
 }
 
 void MainEngine::computeSnapshot()
@@ -448,9 +480,9 @@ void MainEngine::computeSnapshot()
         {
             std::set<juce::int64> grids;
             if (haveRange)
-                for (auto& [ms, g] : h.arrivals)
-                    if (ms >= msFrom && ms <= msTo)
-                        grids.insert (g);
+                for (auto a = h.arrivals.rbegin(); a != h.arrivals.rend() && a->first >= msFrom; ++a)
+                    if (a->first <= msTo)
+                        grids.insert (a->second);
             std::vector<std::pair<juce::int64, BandArray>> frames;
             for (auto g : grids)
             {

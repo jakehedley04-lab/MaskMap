@@ -47,6 +47,8 @@ private:
     std::vector<HitBox> hits;
     double viewStart = 0, viewEnd = 20, latestTime = 0;
     bool followLive = true;
+    bool imagesDirty = true;      // rebuild on the next visible timer tick
+    double lastRebuildMs = 0;
     int bandLo = 0, bandHi = kNumBands - 1;
     juce::String selectedRegion;
     juce::Point<float> dragStart;

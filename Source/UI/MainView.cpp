@@ -112,7 +112,7 @@ MainView::MainView (MaskMapProcessor& p) : proc (p), ctx (p)
     tab1.setTooltip ("Compare your mix with a reference track, in plain English.");
     tab2.setTooltip ("See which tracks are fighting, where and when, and fix them.");
     showTab (0);
-    startTimerHz (30);
+    startTimerHz (10); // the engine publishes at most 4 snapshots a second
 }
 
 MainView::~MainView() = default;

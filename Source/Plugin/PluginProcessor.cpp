@@ -439,6 +439,7 @@ void MaskMapProcessor::applyEqSettings (const EqSettings& s, bool fromRecommende
         }
     }
     params::writeToParameters (apvts, s);
+    registry->wakeWorker();
 }
 
 void MaskMapProcessor::setBandFromUser (int i, const EqBand& band)
@@ -452,6 +453,7 @@ void MaskMapProcessor::setBandFromUser (int i, const EqBand& band)
         meta[(size_t) i].triggerName = band.triggerName;
     }
     params::writeBandToParameters (apvts, i, band);
+    registry->wakeWorker();
     publishSendState();
 }
 

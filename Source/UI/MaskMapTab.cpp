@@ -212,6 +212,8 @@ void MaskMapTab::selectRegion (const juce::String& key)
 
 void MaskMapTab::timerCallback()
 {
+    if (! isShowing())
+        return;
     for (auto* r : trackRows) r->refresh();
     for (auto* r : fixRows) r->refresh();
     bypassAll.setToggleState (ctx.proc.getBypassAll(), juce::dontSendNotification);

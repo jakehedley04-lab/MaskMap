@@ -148,11 +148,8 @@ void SendSlot::runAnalysis()
             break;
 
         // apply markers that start at or before the next sample
-        while (! pendingMarkers.empty() && pendingMarkers.front().sampleIndex <= samplesRead)
-        {
-            current = pendingMarkers.front();
-            pendingMarkers.erase (pendingMarkers.begin());
-        }
+        while (pendingHead < pendingMarkers.size() && pendingMarkers[pendingHead].sampleIndex <= samplesRead)
+            current = pendingMarkers[pendingHead++];
         if (! analyser.isPrepared() || std::abs (analyser.getSampleRate() - current.sampleRate) > 1.0)
         {
             const int order = BandAnalyser::fftOrderFor (current.sampleRate);
@@ -162,8 +159,8 @@ void SendSlot::runAnalysis()
 
         // read up to the next marker so each chunk has one time reference
         int todo = juce::jmin (ready, (int) readScratch.size());
-        if (! pendingMarkers.empty())
-            todo = (int) juce::jmin ((juce::int64) todo, juce::jmax ((juce::int64) 1, pendingMarkers.front().sampleIndex - samplesRead));
+        if (pendingHead < pendingMarkers.size())
+            todo = (int) juce::jmin ((juce::int64) todo, juce::jmax ((juce::int64) 1, pendingMarkers[pendingHead].sampleIndex - samplesRead));
 
         const auto scope = audioFifo.read (todo);
         int k = 0;
@@ -198,6 +195,13 @@ void SendSlot::runAnalysis()
             lastFrameMs = juce::Time::getMillisecondCounterHiRes();
         });
         samplesRead += todo;
+    }
+
+    // compact the consumed markers
+    if (pendingHead > 0)
+    {
+        pendingMarkers.erase (pendingMarkers.begin(), pendingMarkers.begin() + (std::ptrdiff_t) pendingHead);
+        pendingHead = 0;
     }
 }
 
@@ -235,7 +239,8 @@ void Registry::run()
     while (! threadShouldExit())
     {
         runWorkerOnce();
-        wait (5);
+        // 20 ms is plenty: FIFOs hold over a second of audio and EQ edits call wakeWorker().
+        wait (20);
     }
 }
 

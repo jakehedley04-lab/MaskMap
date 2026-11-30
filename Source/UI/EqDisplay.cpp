@@ -7,20 +7,80 @@ EqDisplay::EqDisplay (MaskMapProcessor& p) : proc (p)
 {
     spectrum.fill (kSilenceDb);
     cached = proc.getEqSettings();
-    startTimerHz (60);
+    startTimerHz (30);
+}
+
+bool EqDisplay::sameBands (const EqSettings& a, const EqSettings& b)
+{
+    for (int i = 0; i < kNumEqBands; ++i)
+    {
+        const auto& x = a.bands[(size_t) i];
+        const auto& y = b.bands[(size_t) i];
+        if (x.on != y.on || x.type != y.type || x.freq != y.freq || x.gain != y.gain || x.q != y.q
+            || x.threshold != y.threshold || x.recommended != y.recommended)
+            return false;
+    }
+    return true;
 }
 
 void EqDisplay::timerCallback()
 {
-    cached = proc.getEqSettings();
+    if (! isShowing())
+        return; // editor minimised / covered by another tab: no work at all
+
+    bool dirty = false;
+    const auto settings = proc.getEqSettings();
+    if (! sameBands (settings, cached))
+        dirty = true;
+    cached = settings;
+
+    const bool pass = proc.getPassthrough();
+    dirty |= pass != lastPass;
+    lastPass = pass;
+
+    for (int i = 0; i < kNumEqBands; ++i)
+        if (cached.bands[(size_t) i].isActive() && cached.bands[(size_t) i].type == BandType::DynamicBell)
+        {
+            const float g = proc.getDynamicGainDb (i);
+            dirty |= std::abs (g - lastDynGain[(size_t) i]) > 0.05f;
+            lastDynGain[(size_t) i] = g;
+        }
+
     auto s = proc.getLiveSpectrum();
     for (int b = 0; b < kNumBands; ++b)
     {
         auto& v = spectrum[(size_t) b];
         const float target = s[(size_t) b];
-        v = target > v ? target : v + (target - v) * 0.15f;
+        const float next = target > v ? target : v + (target - v) * 0.28f; // same decay speed as before at half the frame rate
+        // only repaint for changes that are visible on the -90..-6 dB display
+        if (std::abs (next - v) > 0.1f && (next > -91.0f || v > -91.0f))
+            dirty = true;
+        v = next;
     }
-    repaint();
+
+    if (dirty)
+        repaint();
+}
+
+void EqDisplay::rebuildStaticCurve (juce::Rectangle<float> r, double sr)
+{
+    staticDb.clear();
+    for (int x = (int) r.getX(); x <= (int) r.getRight(); x += 2)
+    {
+        const double f = freqForX ((float) x);
+        double db = 0;
+        for (int i = 0; i < kNumEqBands; ++i)
+        {
+            const auto& b = cached.bands[(size_t) i];
+            if (b.isActive() && b.type != BandType::DynamicBell)
+                db += bandResponseDb (b, f, sr);
+        }
+        staticDb.push_back ((float) db);
+    }
+    staticFor = cached;
+    staticRect = r;
+    staticRate = sr;
+    staticValid = true;
 }
 
 juce::Rectangle<float> EqDisplay::plotArea() const { return getLocalBounds().toFloat().reduced (8.0f, 6.0f).withTrimmedBottom (14.0f); }
@@ -107,18 +167,27 @@ void EqDisplay::paint (juce::Graphics& g)
 
     // EQ curve
     const bool pass = proc.getPassthrough();
+    if (! staticValid || staticRect != r || staticRate != sr || ! sameBands (staticFor, cached))
+        rebuildStaticCurve (r, sr);
+
+    bool anyDynamic = false;
+    for (auto& b : cached.bands)
+        anyDynamic |= b.isActive() && b.type == BandType::DynamicBell;
+
     juce::Path curve;
-    for (int x = (int) r.getX(); x <= (int) r.getRight(); x += 2)
+    size_t step = 0;
+    for (int x = (int) r.getX(); x <= (int) r.getRight(); x += 2, ++step)
     {
-        const double f = freqForX ((float) x);
-        double db = 0;
-        for (int i = 0; i < kNumEqBands; ++i)
+        double db = step < staticDb.size() ? staticDb[step] : 0.0;
+        if (anyDynamic)
         {
-            const auto& b = cached.bands[(size_t) i];
-            if (! b.isActive())
-                continue;
-            db += b.type == BandType::DynamicBell ? bandResponseDb (b, f, sr, proc.getDynamicGainDb (i))
-                                                  : bandResponseDb (b, f, sr);
+            const double f = freqForX ((float) x);
+            for (int i = 0; i < kNumEqBands; ++i)
+            {
+                const auto& b = cached.bands[(size_t) i];
+                if (b.isActive() && b.type == BandType::DynamicBell)
+                    db += bandResponseDb (b, f, sr, proc.getDynamicGainDb (i));
+            }
         }
         const float y = juce::jlimit (r.getY(), r.getBottom(), yForDb (db));
         if (x == (int) r.getX()) curve.startNewSubPath ((float) x, y);
@@ -202,6 +271,7 @@ void EqDisplay::mouseDown (const juce::MouseEvent& e)
         selected = dragging;
         if (onSelectBand)
             onSelectBand (selected);
+        repaint();
     }
 }
 
@@ -216,6 +286,7 @@ void EqDisplay::mouseDrag (const juce::MouseEvent& e)
     b.recommended = false;
     cached.bands[(size_t) dragging] = b;
     proc.setBandFromUser (dragging, b);
+    repaint(); // the timer only repaints on changes it sees, and cached already holds this one
 }
 
 void EqDisplay::mouseUp (const juce::MouseEvent&) { dragging = -1; }
@@ -227,6 +298,7 @@ void EqDisplay::mouseMove (const juce::MouseEvent& e)
     {
         hover = h;
         setMouseCursor (h >= 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
     }
 }
 

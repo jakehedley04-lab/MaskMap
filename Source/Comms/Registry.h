@@ -116,6 +116,7 @@ private:
     // worker-only
     BandAnalyser analyser;
     std::vector<Marker> pendingMarkers;
+    size_t pendingHead = 0; // index of the first unconsumed marker (avoids erase-from-front)
     Marker current;
     juce::int64 samplesRead = 0, analyserOffset = 0;
     std::vector<float> readScratch;
@@ -167,6 +168,9 @@ public:
 
     /** One pass of the worker: Send analysis + EQ coefficient updates. */
     void runWorkerOnce();
+
+    /** Wakes the worker early (e.g. after an EQ edit) so changes apply without waiting for the next poll. */
+    void wakeWorker() { notify(); }
 
     std::atomic<int> sendListVersion { 0 };
 

@@ -140,7 +140,10 @@ private:
     std::array<std::vector<float>, 2> scratch;
     std::vector<TrackFrame> frameScratch;
     ipc::RemoteSendReader remoteReader;
-    double lastRemoteScan = 0, lastSnapshotMs = 0;
+    double lastRemoteScan = 0, lastSnapshotMs = 0, lastSnapshotCostMs = 0;
+    size_t pendingHead = 0;              // first unconsumed entry of pendingMarkers
+    bool newData = true;                 // worker only: something arrived since the last snapshot
+    std::atomic<bool> settingsDirty { true }; // any thread: inputs to the snapshot changed
 
     mutable juce::CriticalSection historyLock;
     std::vector<TrackHistory> history;

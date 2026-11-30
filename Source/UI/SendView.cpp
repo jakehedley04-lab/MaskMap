@@ -90,7 +90,7 @@ SendView::SendView (MaskMapProcessor& p) : proc (p), display (p)
         if (eq.bands[(size_t) i].on) { selected = i; break; }
     selectBand (selected);
     timerCallback();
-    startTimerHz (20);
+    startTimerHz (10);
 }
 
 SendView::~SendView() { proc.editorOpen = false; }
@@ -177,6 +177,8 @@ void SendView::pushBandEdit()
 
 void SendView::timerCallback()
 {
+    if (! isShowing())
+        return;
     const auto conn = proc.getConnection();
     switch (conn)
     {

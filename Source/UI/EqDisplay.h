@@ -36,9 +36,24 @@ private:
     juce::Point<float> handlePos (const EqBand&) const;
     int hitTest (juce::Point<float>) const;
 
+    void rebuildStaticCurve (juce::Rectangle<float> r, double sr);
+    static bool sameBands (const EqSettings&, const EqSettings&);
+
     MaskMapProcessor& proc;
     EqSettings cached;
     BandArray spectrum {};
+
+    // Summed response of the static (non-dynamic) bands, one value per curve step.
+    // Only recomputed when the bands, size or sample rate change, not on every frame.
+    std::vector<float> staticDb;
+    EqSettings staticFor;
+    juce::Rectangle<float> staticRect;
+    double staticRate = 0;
+    bool staticValid = false;
+
+    // what was last painted, so idle frames can skip repainting
+    std::array<float, kNumEqBands> lastDynGain {};
+    bool lastPass = false;
     int selected = -1, dragging = -1, hover = -1;
 };
 } // namespace mm::ui
