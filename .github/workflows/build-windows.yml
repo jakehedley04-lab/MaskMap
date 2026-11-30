@@ -1,0 +1,47 @@
+name: Build MaskMap (Windows VST3)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:   # lets you press "Run workflow" by hand on GitHub
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Get the source code
+        uses: actions/checkout@v4
+
+      - name: Set up the build (Visual Studio 2022, 64-bit)
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build MaskMap.vst3 and the tests (Release)
+        run: cmake --build build --config Release --parallel
+
+      - name: Run the unit tests
+        run: build\MaskMapTests_artefacts\Release\MaskMapTests.exe
+
+      - name: Upload MaskMap.vst3 (download it from this run's Summary page)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaskMap-VST3-Windows-x64
+          path: build/output/
+          if-no-files-found: error
+
+      - name: Validate with pluginval (strictness 10)
+        shell: bash
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          7z x -y pluginval.zip > /dev/null
+          ./pluginval.exe --strictness-level 10 --validate-in-process --skip-gui-tests \
+                          --output-dir pluginval-logs --validate build/output/MaskMap.vst3
+
+      - name: Upload pluginval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pluginval-report
+          path: pluginval-logs/
+          if-no-files-found: ignore

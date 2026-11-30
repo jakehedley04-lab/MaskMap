@@ -1,4 +1,9 @@
 build/
-external/JUCE/
-.DS_Store
-dist/
+out/
+.vs/
+.vscode/
+.idea/
+*.user
+CMakeSettings.json
+CMakeUserPresets.json
+pluginval*

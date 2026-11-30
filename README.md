@@ -1,118 +1,55 @@
 # MaskMap
 
-One VST3/AU plugin with two modes:
+A mixing assistant plugin (Windows, VST3). It listens to your mix, compares it
+with reference tracks, finds tracks that are covering each other up, and tells
+you in plain English what's wrong — and which track is causing it.
 
-- **Main (master bus)**: compares your mix with a reference track in plain English ("Reference Check" tab) and shows which tracks fight in which frequency ranges, and when ("MaskMap" tab). It never changes the master audio.
-- **Send (track)**: goes on each track, streams its analysis to the Main, and holds a corrective EQ that stays flat and fully bypassed until you apply a fix (with **Recommended** in the Main, or by hand).
+> **Status: Milestone 1 of 11.** The plugin loads, has the Main/Send switch,
+> and passes audio through untouched. The analysis and fixes arrive in later
+> milestones (see `CHANGELOG.md`).
 
-New instances start in Send mode. Use the switch at the top of the window to pick the mode.
+---
 
-Screenshots, rendered from the test suite with synthetic tracks: `docs/main_reference_check.png`, `docs/main_maskmap.png` and `docs/send_eq.png`.
+## Getting the plugin (no programming tools needed)
 
-## Building
+MaskMap is built automatically by GitHub every time the code changes.
 
-Requires CMake 3.22+ and a C++17 compiler. JUCE 8 is used from `external/JUCE` if present, otherwise CMake fetches JUCE 8.0.10.
+1. Open this project on GitHub and click the **Actions** tab.
+2. Click the newest run of **"Build MaskMap (Windows VST3)"** that has a green tick.
+3. Scroll down to **Artifacts** and click **MaskMap-VST3-Windows-x64**. A zip file downloads.
+4. Unzip it. Inside is a folder called **MaskMap.vst3**.
 
-```bash
-git clone --depth 1 --branch 8.0.10 https://github.com/juce-framework/JUCE.git external/JUCE
+## Installing
+
+1. Copy the whole **MaskMap.vst3** folder into
+   `C:\Program Files\Common Files\VST3`
+   (Windows will ask for permission — click Continue).
+2. Open your DAW and rescan plugins (or restart it).
+3. MaskMap appears under the maker name "MaskMap".
+
+To update, close your DAW, delete the old `MaskMap.vst3` folder there, and copy in the new one.
+
+## Using it (current milestone)
+
+- Put MaskMap on your **master bus** and click **Main (master bus)** at the top.
+- Put MaskMap on each **track** and leave it on **Send (track)** (the default).
+- **Tip:** put the Send as the **last plugin** on each track, so it hears the track the way it really ends up.
+
+## Building it yourself (optional)
+
+You need Visual Studio 2022 (with "Desktop development with C++") and CMake.
+JUCE is downloaded automatically.
+
+```
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
 ```
 
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-```
+The finished plugin is in `build\output\MaskMap.vst3`.
+The tests are `build\MaskMapTests_artefacts\Release\MaskMapTests.exe`.
 
-```bash
-cmake --build build --config Release --target MaskMap_VST3
-```
+## Known limitations
 
-- macOS: builds a universal (arm64 + x86_64) VST3 and AU (`--target MaskMap_AU`). Copy them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`.
-- Windows (x64): use the Visual Studio generator (`cmake -B build -A x64`). Copy `MaskMap.vst3` to `C:\Program Files\Common Files\VST3`.
-- Linux: builds a VST3 (useful for testing).
-
-The plugin ends up in `build/MaskMap_artefacts/Release/VST3/`.
-
-## Using it
-
-1. Put MaskMap on your master bus and switch it to **Main**. Only one Main can be active per session. If you try to make a second one, MaskMap asks whether to keep it as a Send or hand the Main role over.
-2. Put MaskMap on your tracks (left in **Send** mode). Track names and colours come from the DAW when it provides them; otherwise type a name in the Send window. MaskMap uses the name to guess the instrument (kick, bass, vocal, guitar, piano, pad, and so on), which shapes the wording of the advice.
-3. **Reference Check**: drop up to 3 reference files (WAV/AIFF/FLAC/MP3) onto the tab. With more than one, MaskMap averages them. Choose **Live** (rolling 10 s) or **Full song** (press Capture, play the song, press Stop). You can drop section markers ("Verse", "Chorus"). Without markers, a capture is split automatically wherever the loudness changes a lot.
-4. **MaskMap**: the heatmap has one lane per track. Glowing boxes are clashes; click one for details. The fix list is ranked by expected improvement. **Recommended** (per track, per fix, or **Apply all**) sends gentle EQ moves (at most ±6 dB, fairly wide) to the Send. **Pass-through** and **Bypass all** let you A/B, and **Undo** / **Undo all** reverse the last Recommended change.
-5. In a Send window you can see and edit the EQ. Teal points came from Recommended; orange points are your own. Drag a point to change frequency and gain, scroll to change width, double-click to add or remove a band.
-
-## How it works
-
-| Area | Files |
-|---|---|
-| 1/3-octave bands, 7 summary bands, ear weighting | `Source/Core/Bands.*` |
-| BS.1770 K-weighting, gated integrated LUFS, short-term | `Source/Core/Loudness.*` |
-| FFT band analysis (4096-pt Hann, 50% overlap; scaled up at high sample rates) | `Source/Core/BandAnalyser.*` |
-| LTAS curves, silent-frame skipping, loudness normalisation | `Source/Core/MixAnalyser.*` |
-| Collision detection, clash regions, energy shares | `Source/Core/Collision.*` |
-| Instrument guessing from names/spectrum | `Source/Core/Instruments.*` |
-| Plain-English phrasing with rotation | `Source/Core/Phrases.*` |
-| Shared scoring: fix list and verdicts, Recommended EQ planning | `Source/Core/FixEngine.*` |
-| EQ designs (RBJ biquads), zero-latency EQ engine | `Source/Eq/*` |
-| In-process two-way registry (frames, EQ commands, Main ownership) | `Source/Comms/Registry.*` |
-| Cross-process fallback (heartbeat + memory-mapped frames) | `Source/Comms/SharedMemoryBridge.*` |
-| Main-mode analysis thread, history, snapshots, tick-off memory | `Source/Main/MainEngine.*` |
-| Offline reference analysis | `Source/Main/ReferenceLoader.*` |
-| Processor (modes, state, parameters) and UI | `Source/Plugin/*`, `Source/UI/*` |
-
-### Real-time safety
-
-- The audio thread never allocates, locks or does file I/O. A test counts allocations on the audio thread during processing, parameter changes and mode switches, and expects zero.
-- Sends push mono post-EQ audio and timeline markers into lock-free FIFOs. One shared registry worker thread turns them into 31-band frames at 20 fps (stamped with host time) and computes EQ coefficients. Coefficients reach the audio thread through a lock-free triple buffer. In offline (non-realtime) renders they are recomputed inline, which is allocation-free, so automation stays accurate.
-- Main pushes the master-bus audio into its own FIFO. Its analysis thread exists only in Main mode.
-- Mode switches run on the message thread. The audio thread sees the change through atomics, and teardown waits until the audio thread has left the object, so audio is never suspended.
-- The EQ ramps coefficient changes over 20 ms and crossfades pass-through and flat↔active over 20 ms. When the EQ is flat or in pass-through, the buffer isn't touched at all, so the output is bit-identical to the input.
-
-### Parameters (automatable, saved with the session)
-
-For each of the 8 bands: On, Type (Bell, Low shelf, High shelf, Low cut, High cut, Dynamic bell), Frequency, Gain, Width (Q) and Dynamic threshold. There's also one Pass-through parameter. The rest is saved in the plugin state: mode, track name, which bands came from Recommended, dynamic side-chain trigger tracks, undo snapshot, reference curves (not the audio), markers, Live/Full song and Bypass all.
-
-## Tests
-
-```bash
-cmake --build build --target MaskMapTests
-```
-
-```bash
-./build/MaskMapTests_artefacts/Release/MaskMapTests
-```
-
-283 checks cover:
-- Band grouping, BS.1770 loudness and severity thresholds, all with test signals.
-- The +8 dB low shelf giving "way too low-heavy", and frequency-only verdicts plus the hint when no Sends are connected.
-- A collision found in the right band, a Kick/Bass clash verdict, and "buried by the Chords".
-- Recommended fixing the Kick/Bass clash and ticking the fix off, and Recommended moving the low band back towards balanced.
-- The ±6 dB cap, undo, the hand-edit prompt condition, and Bypass all / pass-through sync.
-- One-Main rules, hand-over, "No Main found", and switching modes during playback (bit-identical output, zero audio-thread allocations).
-- EQ response within 0.5 dB for every band type, zero latency, no clicks, and state save/restore.
-
-Pass a category to run a subset: `core`, `eq`, `plugin`, `bench` (CPU numbers), or `screenshots` (set `MASKMAP_SCREENSHOT_DIR`).
-
-pluginval (strictness 10), once per configuration. The `MASKMAP_VALIDATE_MODE` environment variable puts new instances in Main mode, or in Send mode with an EQ applied:
-
-```bash
-pluginval --strictness-level 10 --validate-in-process build/MaskMap_artefacts/Release/VST3/MaskMap.vst3
-```
-
-```bash
-MASKMAP_VALIDATE_MODE=main pluginval --strictness-level 10 --validate-in-process build/MaskMap_artefacts/Release/VST3/MaskMap.vst3
-```
-
-```bash
-MASKMAP_VALIDATE_MODE=send-eq pluginval --strictness-level 10 --validate-in-process build/MaskMap_artefacts/Release/VST3/MaskMap.vst3
-```
-
-## Status and known limitations
-
-- **Platforms:** built and validated on Linux only (unit tests, plus pluginval in all three configurations). The CMake setup targets macOS universal VST3/AU and Windows x64, but those builds and real-DAW sessions haven't been tested yet.
-- **Separate processes:** when a DAW runs plugins in separate processes, a Send shows "Not connected". It still publishes its analysis through a memory-mapped file, and the Main shows it for analysis only. EQ fixes can't be sent back across processes yet, so Recommended is greyed out for those tracks. Detection relies on heartbeat files in the temp folder, so two DAWs open at the same time can confuse it.
-- **Dynamic side-chain bands:** these follow the trigger track's low-band (<150 Hz) or full-band level, not the exact band being cut.
-- **Recommended caps:** fixes stay within ±6 dB. Two tracks at exactly the same level and range can therefore only be pulled about 6 dB apart, which reduces the clash a lot but may not remove it completely.
-- **CPU (2.1 GHz Xeon, 48 kHz, `bench` test):**
-  - Send, EQ flat: about 0.02% on the audio thread plus 0.15% background analysis.
-  - Send with 4 bands: about 0.33% in total.
-  - Main: about 0.4% analysis plus 0.7% for verdicts with one Send.
-  - Verdict cost grows with the number of tracks and the length of a capture.
+- **Cross-track ducking can be up to one audio buffer late** (once the dynamic EQ arrives in milestone 10). Fast attack and smooth release make this inaudible in practice.
+- **Sends need the DAW to run plugins in the same process** until the shared-memory fallback (milestone 11). Some DAWs (for example Bitwig with plugin sandboxing on) run plugins separately.
+- **Track names and colours** come from the DAW. Not every DAW shares them; if yours doesn't, double-click the name in a Send window to type one.
