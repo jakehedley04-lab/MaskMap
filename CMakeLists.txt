@@ -37,9 +37,10 @@ juce_add_plugin(MaskMap
     # Never copy into Program Files automatically (that needs admin rights).
     COPY_PLUGIN_AFTER_BUILD   FALSE)
 
-target_sources(MaskMap PRIVATE
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+file(GLOB_RECURSE MASKMAP_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/Source/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Source/*.h")
+target_sources(MaskMap PRIVATE ${MASKMAP_SOURCES})
 
 target_compile_definitions(MaskMap
     PUBLIC
@@ -47,6 +48,8 @@ target_compile_definitions(MaskMap
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_USE_MP3AUDIOFORMAT=1
+        JUCE_USE_FLAC=1
         MASKMAP_DEBUG_READOUT=$<BOOL:${MASKMAP_DEBUG_READOUT}>)
 
 target_link_libraries(MaskMap
@@ -70,16 +73,15 @@ add_custom_command(TARGET MaskMap_VST3 POST_BUILD
 # ---- Unit tests ---------------------------------------------------------------
 if (MASKMAP_BUILD_TESTS)
     juce_add_console_app(MaskMapTests PRODUCT_NAME "MaskMapTests")
-    target_sources(MaskMapTests PRIVATE
-        Tests/TestMain.cpp
-        Source/PluginProcessor.cpp
-        Source/PluginEditor.cpp)
+    target_sources(MaskMapTests PRIVATE Tests/TestMain.cpp ${MASKMAP_SOURCES})
     target_include_directories(MaskMapTests PRIVATE Source)
     target_compile_definitions(MaskMapTests PRIVATE
         JucePlugin_Name="MaskMap"
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        MASKMAP_DEBUG_READOUT=0)
+        JUCE_USE_MP3AUDIOFORMAT=1
+        JUCE_USE_FLAC=1
+        MASKMAP_DEBUG_READOUT=1)
     target_link_libraries(MaskMapTests PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp

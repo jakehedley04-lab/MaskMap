@@ -1,22 +1,21 @@
 # MaskMap roadmap
 
-Milestones are built one at a time, in this order. Each one is tested in a DAW
-before the next starts.
+All milestones are built. See CHANGELOG.md for what each added and README.md for how to use it.
 
 | #   | Milestone | Status |
 |-----|-----------|--------|
 | 1   | Project set-up, Main/Send switch, untouched pass-through, state saving | Done |
-| 2   | Reference Check: reference loading, reference analysis, live mix analysis, loudness matching, overlay graph | |
-| 3   | Reference Check: severity levels and plain-English tonal verdicts | |
-| 4   | Send mode and track linking (registry), one-Main rule, track names in the Main | |
-| 4b  | **"Balance volumes" button** (details below) | |
-| 5   | MaskMap tab: clash detection and heatmap | |
-| 6   | MaskMap tab: balance view and read-only fix plan | |
-| 7   | Reference Check: track-level verdicts using Send data | |
-| 8   | Built-in fix EQ on each Send | |
-| 9   | "Apply recommended fixes" with gradual matching, a live progress view, and protection against muffling (details below) | |
-| 10  | Dynamic EQ (cross-track ducking) | |
-| 11  | Section markers, Eco mode, CPU/memory profiling, high-DPI checks, shared-memory fallback | |
+| 2   | Reference Check: reference loading, reference analysis, live mix analysis, loudness matching, overlay graph | Done |
+| 3   | Reference Check: severity levels and plain-English tonal verdicts | Done |
+| 4   | Send mode and track linking (registry), one-Main rule, track names in the Main | Done |
+| 4b  | **"Balance volumes" button** (details below) | Done |
+| 5   | MaskMap tab: clash detection and heatmap | Done |
+| 6   | MaskMap tab: balance view and read-only fix plan | Done |
+| 7   | Reference Check: track-level verdicts using Send data | Done |
+| 8   | Built-in fix EQ on each Send | Done |
+| 9   | "Apply recommended fixes" with gradual matching, a live progress view, and protection against muffling (details below) | Done |
+| 10  | Dynamic EQ (cross-track ducking) | Done |
+| 11  | Section markers, Eco mode, CPU/memory profiling, high-DPI checks, shared-memory fallback | Done |
 
 ---
 

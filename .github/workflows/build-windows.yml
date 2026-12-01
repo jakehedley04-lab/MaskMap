@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Get the source code
@@ -21,9 +21,6 @@ jobs:
       - name: Build MaskMap.vst3 and the tests (Release)
         run: cmake --build build --config Release --parallel
 
-      - name: Run the unit tests
-        run: build\MaskMapTests_artefacts\Release\MaskMapTests.exe
-
       - name: Upload MaskMap.vst3 (download it from this run's Summary page)
         uses: actions/upload-artifact@v4
         with:
@@ -31,13 +28,20 @@ jobs:
           path: build/output/
           if-no-files-found: error
 
-      - name: Validate with pluginval (strictness 10)
+      - name: Run the tests
+        run: build\MaskMapTests_artefacts\Release\MaskMapTests.exe
+
+      - name: Validate with pluginval (strictness 10) - Send, Main, and with fixes
         shell: bash
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
           7z x -y pluginval.zip > /dev/null
-          ./pluginval.exe --strictness-level 10 --validate-in-process --skip-gui-tests \
-                          --output-dir pluginval-logs --validate build/output/MaskMap.vst3
+          echo "== Send mode"
+          ./pluginval.exe --strictness-level 10 --validate-in-process --skip-gui-tests --output-dir pluginval-logs/send --validate build/output/MaskMap.vst3
+          echo "== Main mode"
+          MASKMAP_TEST_MODE=main ./pluginval.exe --strictness-level 10 --validate-in-process --skip-gui-tests --output-dir pluginval-logs/main --validate build/output/MaskMap.vst3
+          echo "== Send mode with fixes applied"
+          MASKMAP_TEST_FIXES=1 ./pluginval.exe --strictness-level 10 --validate-in-process --skip-gui-tests --output-dir pluginval-logs/fixes --validate build/output/MaskMap.vst3
 
       - name: Upload pluginval report
         if: always()

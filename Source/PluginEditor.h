@@ -3,61 +3,39 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
+#include "UI/Theme.h"
+#include "UI/SendPanel.h"
+#include "UI/ReferenceTab.h"
+#include "UI/MaskMapTab.h"
+#include "UI/MatchingPanel.h"
 
 //==============================================================================
-/** Flat, dark colours used everywhere (F3: no gradients, glows or shadows). */
-namespace maskmap::colours
-{
-    const juce::Colour background   { 0xff1b1d21 };
-    const juce::Colour panel        { 0xff24272c };
-    const juce::Colour panelBorder  { 0xff33373e };
-    const juce::Colour text         { 0xffe6e6e6 };
-    const juce::Colour textDim      { 0xff9aa0a8 };
-    const juce::Colour accent       { 0xff4fa3ff };
-    const juce::Colour lightOff     { 0xff4a4e55 };
-}
-
-//==============================================================================
-/** Compact view shown in Send mode (on a track). */
-class SendView final : public juce::Component
+/** Main mode's full window: two tabs plus the matching panel on the right. */
+class MainView final : public juce::Component
 {
 public:
-    explicit SendView (MaskMapProcessor&);
-    void refresh();                       // called when track info changes
+    explicit MainView (MaskMapProcessor&);
+    void update (const maskmap::MainResults&, uint32_t historyCounter, bool force);
+    void showTab (int index);
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
     MaskMapProcessor& processor;
+    maskmap::MainEngine* engine() { return processor.getMainEngine(); }
 
-    juce::Label trackCaption, trackName, statusCaption, statusText, statusHint,
-                fixesCaption, fixesText;
-    std::optional<juce::Colour> trackColour;
-    juce::Rectangle<int> swatchArea, lightArea;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SendView)
-};
-
-//==============================================================================
-/** Full view shown in Main mode (on the master bus). */
-class MainView final : public juce::Component
-{
-public:
-    MainView();
-    void paint (juce::Graphics&) override;
-    void resized() override;
-
-private:
-    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    juce::TextButton applyButton { "Apply recommended fixes" };
-    juce::Label applyReason;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
+    juce::TextButton tabRef { "Reference Check" }, tabMap { "MaskMap" };
+    maskmap::ui::ReferenceTab refTab;
+    maskmap::ui::MaskMapTab mapTab;
+    maskmap::ui::MatchingPanel matching;
+    int lastSummary = -1;
+    uint32_t lastHistoryCounter = 0;
 };
 
 //==============================================================================
 class MaskMapEditor final : public juce::AudioProcessorEditor,
-                            private juce::ChangeListener
+                            private juce::ChangeListener,
+                            private juce::Timer
 {
 public:
     explicit MaskMapEditor (MaskMapProcessor&);
@@ -65,23 +43,36 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void visibilityChanged() override { updateTimer(); }
+    void parentHierarchyChanged() override { updateTimer(); }
+
+    /** Tests: refresh from the latest results without waiting for the timer. */
+    void refreshNow() { lastVersion = 0; timerCallback(); }
+    MainView& getMainView() { return mainView; }
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
+    void updateTimer();
     void applyMode (bool resizeWindow);
+    void requestMode (maskmap::Mode m);
+    void showSettingsMenu();
 
     MaskMapProcessor& processor;
     maskmap::Mode shownMode;
+    maskmap::ui::FlatLookAndFeel lnf;
 
-    juce::Label title, modeExplanation;
-    juce::TextButton mainButton { "Main (master bus)" }, sendButton { "Send (track)" };
+    juce::Label title, modeExplanation, banner, debugReadout;
+    juce::TextButton mainButton { "Main (master bus)" }, sendButton { "Send (track)" }, settingsButton { "Settings" };
 
-    SendView sendView;
+    maskmap::ui::SendPanel sendPanel;
     MainView mainView;
 
-    juce::TooltipWindow tooltipWindow { this, 500 };
-
+    juce::TooltipWindow tooltipWindow { this, 600 };
+    uint64_t lastVersion = 0;
+    uint32_t lastHistoryCounter = 0;
     bool isApplyingMode = false;
+    int timerHz = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaskMapEditor)
 };
