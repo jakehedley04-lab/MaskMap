@@ -6,7 +6,7 @@ you in plain English what's wrong — and which track is causing it.
 
 > **Status: Milestone 1 of 11.** The plugin loads, has the Main/Send switch,
 > and passes audio through untouched. The analysis and fixes arrive in later
-> milestones (see `CHANGELOG.md`).
+> milestones (see `ROADMAP.md` for the plan and `CHANGELOG.md` for what's done).
 
 ---
 
